@@ -103,6 +103,23 @@ export default function InputTab({ cy, cm, moveMonth, monthTxs, txs, addTx, addT
     setAmount(''); setMemo(''); setReceiptState('idle'); setReceiptPreview(null);
   };
 
+  const importJson = async (file: File) => {
+    try {
+      const rows: unknown = JSON.parse(await file.text());
+      if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw new Error();
+      const items: Omit<Transaction, 'id'>[] = [];
+      const seen = new Set(txs.map(t => JSON.stringify([t.date,t.cat,t.amount,t.memo,!!t.isIncome])));
+      for (const r of rows) {
+        if (!r || typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) || new Date(r.date).toISOString().slice(0,10) !== r.date || !CATS.some(c => c.name === r.cat) || !Number.isSafeInteger(r.amount) || r.amount <= 0 || typeof r.memo !== 'string') throw new Error();
+        const item = {date:r.date,cat:r.cat,amount:r.amount,memo:r.memo};
+        const key = JSON.stringify([item.date,item.cat,item.amount,item.memo,false]);
+        if (!seen.has(key)) { items.push(item); seen.add(key); }
+      }
+      if (!items.length) { showToast('新規取引はありません'); return; }
+      if (confirm(items.length + '件、合計' + fmt(items.reduce((s,t)=>s+t.amount,0)) + 'を追加します。完全一致する取引は除外済みです。よろしいですか？')) addTxBulk(items);
+    } catch { showToast('ファイル形式が正しくありません'); }
+  };
+
   const handleMulti = () => {
     const valid = multiItems.filter(m => parseFloat(m.amount) > 0);
     if (!valid.length) { showToast('金額を入力してください'); return; }
@@ -121,7 +138,11 @@ export default function InputTab({ cy, cm, moveMonth, monthTxs, txs, addTx, addT
 
   return (
     <>
-      <MonthRow cy={cy} cm={cm} moveMonth={moveMonth} />
+      <MonthRow cy={cy} cm={cm} moveMonth={moveMonth} /> 
+      <label className="add-item-btn" style={{display:'block',marginBottom:12}}>
+        仕分け済みJSONを一括取り込み
+        <input type="file" accept=".json,application/json" style={{display:'block'}} onChange={e=>{const file=e.target.files?.[0]; if(file) void importJson(file); e.target.value='';}} />
+      </label>
 
       <div className="input-tog">
         <button className={`it-btn${mode === 'multi' ? ' on' : ''}`} onClick={() => setMode('multi')}>一括入力</button>
